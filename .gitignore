@@ -1,4 +1,6 @@
 montecarlo
 *.o
 *.out
-
+.venv/
+__pycache__/
+*.pyc

@@ -1,3 +1,27 @@
+.
+├── engine/
+│   ├── model.hpp
+│   ├── simulator.hpp
+│   ├── simulator.cpp
+│   ├── parallel_simulator.hpp
+│   ├── parallel_simulator.сpp
+│   ├── statistics.hpp
+│   └── benchmark.hpp
+│
+├── models/
+│   ├── random_points_pi_model.hpp
+│   ├── coprime_pi_model.hpp
+│   └── buffon_needle_pi_model.hpp
+│
+├── main.cpp
+├── Makefile
+└── LICENSE
+
+
+
+
+
+
 # Multithreaded Monte Carlo Simulation Engine
 
 Developed as part of a study of Monte Carlo methods and parallel computing.
@@ -23,6 +47,7 @@ Estimation of π using the ratio between the area of a unit circle and its bound
 ### Coprime Numbers Method
 
 Estimation of π using the probability that two randomly selected integers are coprime:
+
 
 ### Buffon's Needle Method
 

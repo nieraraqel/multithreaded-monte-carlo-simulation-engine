@@ -61,4 +61,3 @@ inline Statistics make_statistics(const WelfordAccumulator& acc, double elapsed_
 }
 
 }
- 
