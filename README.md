@@ -1,27 +1,3 @@
-.
-├── engine/
-│   ├── model.hpp
-│   ├── simulator.hpp
-│   ├── simulator.cpp
-│   ├── parallel_simulator.hpp
-│   ├── parallel_simulator.сpp
-│   ├── statistics.hpp
-│   └── benchmark.hpp
-│
-├── models/
-│   ├── random_points_pi_model.hpp
-│   ├── coprime_pi_model.hpp
-│   └── buffon_needle_pi_model.hpp
-│
-├── main.cpp
-├── Makefile
-└── LICENSE
-
-
-
-
-
-
 # Multithreaded Monte Carlo Simulation Engine
 
 Developed as part of a study of Monte Carlo methods and parallel computing.
