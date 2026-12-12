@@ -1,7 +1,12 @@
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import numpy as np
 
-data = np.genfromtxt("ball_results.csv", delimiter=",", names=True)
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "results"
+
+data = np.genfromtxt(RESULTS / "ball_results.csv", delimiter=",", names=True)
 n = data["n"]
 exact = data["exact"]
 
@@ -38,7 +43,7 @@ ax2.legend()
 ax2.grid(alpha=0.3)
 
 fig1.tight_layout()
-fig1.savefig("ball_plot.png", dpi=150)
+fig1.savefig(RESULTS / "ball_plot.png", dpi=150)
 
 fig2, ax3 = plt.subplots(figsize=(7, 4.5))
 for key, label, marker in methods:
@@ -53,6 +58,6 @@ ax3.legend()
 ax3.grid(alpha=0.3)
 
 fig2.tight_layout()
-fig2.savefig("ball_time.png", dpi=150)
+fig2.savefig(RESULTS / "ball_time.png", dpi=150)
 
 plt.show()

@@ -1,17 +1,29 @@
-CXX = g++
+CXX      = g++
 CXXFLAGS = -std=c++17 -O2 -Wall -Wextra
 
-TARGET = montecarlo
+TARGET = build/montecarlo
 
-SRC = main.cpp \
+SRC = apps/main.cpp \
+      apps/pi_benchmark.cpp \
+      apps/ball_benchmark.cpp \
       engine/simulator.cpp \
       engine/parallel_simulator.cpp
 
-all:
+HEADERS = $(wildcard apps/*.hpp engine/*.hpp models/*.hpp deterministic/*.hpp)
+
+.PHONY: all run plot clean
+
+all: $(TARGET)
+
+$(TARGET): $(SRC) $(HEADERS)
+	@mkdir -p $(dir $(TARGET))
 	$(CXX) $(CXXFLAGS) $(SRC) -o $(TARGET)
 
-run: all
+run: $(TARGET)
 	./$(TARGET)
 
+plot:
+	.venv/bin/python scripts/hyperball_volume_comparison.py
+
 clean:
-	rm -f $(TARGET)
+	rm -rf build

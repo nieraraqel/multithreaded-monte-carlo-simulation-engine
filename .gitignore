@@ -1,3 +1,4 @@
+build/
 montecarlo
 *.o
 *.out

@@ -1,120 +1,18 @@
-#include "deterministic/ball_integration.hpp"
-#include "engine/benchmark.hpp"
-#include "engine/parallel_simulator.hpp"
-#include "engine/simulator.hpp"
-#include "models/ball_volume_model.hpp"
-#include "models/buffon_needle_pi_model.hpp"
-#include "models/coprime_pi_model.hpp"
-#include "models/random_points_pi_model.hpp"
-#include <cstdlib>
-#include <string>
+#include "ball_benchmark.hpp"
+
+#include "console.hpp"
+
+#include "../deterministic/ball_integration.hpp"
+#include "../engine/benchmark.hpp"
+#include "../engine/simulator.hpp"
+#include "../models/ball_volume_model.hpp"
 
 #include <cmath>
 #include <cstdio>
-#include <thread>
+#include <string>
 #include <vector>
 
-static void print_separator(char c = '-', int width = 90) {
-  for (int i = 0; i < width; ++i) {
-    std::putchar(c);
-  }
-  std::putchar('\n');
-}
-
-// --- single thread -----------------------------------------------------------
-
-static void benchmark_single(const mc::IModel &model) {
-  mc::Simulator sim;
-
-  std::printf("\n=== Single-Thread Benchmark (%s) ===\n", model.name());
-
-  print_separator();
-  std::printf("  %-14s  %-12s  %-12s  %-10s  %s\n", "N (samples)", "π estimate",
-              " error", " time (ms)", " 95% CI");
-  print_separator();
-
-  for (int64_t n : {1'000'000LL, 10'000'000LL, 100'000'000LL}) {
-
-    mc::Statistics s = sim.run(model, n);
-
-    double pi_est = model.estimate(s.mean);
-    double error = std::abs(pi_est - model.reference());
-
-    std::printf("  %-14lld  %-12.7f  %-12.7f  %-10.1f  [%.7f, %.7f]\n",
-                (long long)n, pi_est, error, s.elapsed_ms, s.ci_low, s.ci_high);
-  }
-
-  print_separator();
-}
-
-// --- multithread -------------------------------------------------------------
-
-static void benchmark_parallel(const mc::IModel &model) {
-
-  constexpr int64_t N = 100'000'000LL;
-
-  mc::Simulator single_sim;
-  mc::Statistics base = single_sim.run(model, N);
-
-  double base_time = base.elapsed_ms;
-
-  std::vector<int> thread_counts = {1, 2, 4, 8, 16};
-
-  int hw = static_cast<int>(std::thread::hardware_concurrency());
-
-  if (hw > 1 && hw != 16)
-    thread_counts.push_back(hw);
-
-  std::printf("\n=== Parallel Benchmark (N=100M, %s) ===\n", model.name());
-
-  print_separator();
-
-  std::printf("  %-9s  %-12s  %-12s  %-10s  %-9s  %s\n", "Threads",
-              "π estimate", " error", " time (ms)", " speedup", "95% CI");
-
-  print_separator();
-
-  for (int t : thread_counts) {
-
-    mc::ParallelSimulator psim(t);
-    mc::Statistics s = psim.run(model, N);
-
-    double pi_est = model.estimate(s.mean);
-
-    double error = std::abs(pi_est - model.reference());
-
-    double speedup = base_time / s.elapsed_ms;
-
-    std::printf("  %-9d  %-12.7f  %-12.7f  %-10.1f  %-9.2fx  [%.7f, %.7f]\n", t,
-                pi_est, error, s.elapsed_ms, speedup, s.ci_low, s.ci_high);
-  }
-
-  print_separator();
-
-  std::printf("  Hardware concurrency: %d threads\n", hw);
-}
-
-static void run_pi_demo() {
-
-  mc::models::RandomPointsPiModel random_points;
-  mc::models::CoprimePiModel coprime;
-  mc::models::BuffonNeedlePiModel buffon;
-
-  std::printf("\nMonte-Carlo Engine — π estimation demo\n");
-
-  std::printf("Reference value: π = %.10f\n", M_PI);
-
-  benchmark_single(random_points);
-  benchmark_parallel(random_points);
-
-  benchmark_single(coprime);
-  benchmark_parallel(coprime);
-
-  benchmark_single(buffon);
-  benchmark_parallel(buffon);
-}
-
-// --- hyperball volume --------------------------------------------------------
+namespace app {
 
 static std::string fmt(const char *f, double v) {
   if (std::isnan(v))
@@ -219,9 +117,12 @@ static void print_ball_tables(const std::vector<BallRow> &rows) {
 }
 
 static void write_ball_csv(const std::vector<BallRow> &rows) {
-  std::FILE *csv = std::fopen("ball_results.csv", "w");
-  if (!csv)
+  std::FILE *csv = std::fopen("results/ball_results.csv", "w");
+  if (!csv) {
+    std::printf("Cannot open results/ball_results.csv — "
+                "run the binary from the repository root\n");
     return;
+  }
 
   std::fprintf(csv, "n,exact");
   for (int k = 0; k < METHOD_COUNT; ++k)
@@ -251,7 +152,7 @@ static void write_ball_csv(const std::vector<BallRow> &rows) {
   std::fclose(csv);
 }
 
-static void run_ball_demo() {
+void run_ball_demo() {
   constexpr int M = 20;             // nodes per axis for all classical methods
   constexpr int64_t N = 10'000'000; // Monte Carlo samples
   constexpr int MAX_DIM = 20;
@@ -304,28 +205,8 @@ static void run_ball_demo() {
   print_ball_tables(rows);
   write_ball_csv(rows);
 
-  int rc = std::system(".venv/bin/python hyperball_volume_comparison.py");
-  if (rc != 0)
-    std::printf("Plot script failed (exit code %d)\n", rc);
+  std::printf("\nWrote results/ball_results.csv — run `make plot` to rebuild "
+              "the graphs\n");
 }
 
-int main() {
-  std::printf("Select what to run:\n");
-  std::printf("  1 - estimate pi (single and multithreaded benchmarks)\n");
-  std::printf("  2 - hyperball volume (nested integrals vs Monte Carlo)\n");
-  std::printf("> ");
-
-  int choice = 0;
-  if (std::scanf("%d", &choice) != 1)
-    return 1;
-
-  if (choice == 1) {
-    run_pi_demo();
-  } else if (choice == 2) {
-    run_ball_demo();
-  } else {
-    std::printf("Unknown option\n");
-    return 1;
-  }
-  return 0;
-}
+} // namespace app
