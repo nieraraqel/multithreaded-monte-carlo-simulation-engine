@@ -72,8 +72,24 @@ Execution time per method against the number of dimensions. Solid lines are
 measured, dashed lines are the exponential fit. Monte Carlo stays flat while the
 deterministic methods cost `M` times more with every extra dimension.
 
-The raw numbers live in `results/ball_results.csv`; the plots above are produced
-from it by `make plot`.
+![Absolute error](results/ball_eps.png)
+
+Absolute error `eps(n) = |I - I_exact|`. The deterministic methods have no value
+above their dimension limit, so their curves stop at `n = 7` and `n = 8`.
+Monte Carlo keeps working but its error grows as the ball occupies a smaller
+share of the cube.
+
+![Cost of accuracy](results/ball_merit.png)
+
+Cost of one unit of accuracy, `T * eps`, for `n = 2..7` — the dimensions where
+all four methods produce a value. The brute-force grid is the most expensive per
+unit of accuracy and its cost grows fastest, while Monte Carlo stays roughly
+flat and becomes the cheapest method from `n = 6` on. The product is noisy for
+Monte Carlo because `eps` is a single random realization rather than a smooth
+discretization error.
+
+The raw numbers live in `results/ball_results.csv` (`eps_*` holds `|I - I_exact|`
+for every method); all four plots are produced from it by `make plot`.
 
 ## Project Structure
 
@@ -108,7 +124,9 @@ from it by `make plot`.
 ├── results/
 │   ├── ball_results.csv
 │   ├── ball_plot.png
-│   └── ball_time.png
+│   ├── ball_time.png
+│   ├── ball_eps.png
+│   └── ball_merit.png
 │
 ├── Makefile
 ├── README.md

@@ -30,6 +30,7 @@ struct BallRow {
   int n;
   double exact;
   double value[METHOD_COUNT];
+  double eps[METHOD_COUNT]; // |value - exact|
   double time_ms[METHOD_COUNT];
   double evals[METHOD_COUNT];
   double fit_ms[METHOD_COUNT];
@@ -116,6 +117,30 @@ static void print_ball_tables(const std::vector<BallRow> &rows) {
   print_separator('-', 104);
 }
 
+// Cost of one unit of accuracy: T * eps, where eps = |I - I_exact|. Only the
+// dimensions where the brute-force grid is evaluated are shown, so all four
+// methods are present in every row.
+static void print_merit_table(const std::vector<BallRow> &rows) {
+  constexpr int MAX_MERIT_DIM = 7; // == MAX_GRID_DIM of the experiment
+
+  std::printf("\n=== Cost x error, T*eps (ms), n = 2..%d ===\n", MAX_MERIT_DIM);
+  print_separator('-', 70);
+  std::printf("  %-3s", "n");
+  for (int k = 0; k < METHOD_COUNT; ++k)
+    std::printf("  %-12s", METHOD_NAMES[k]);
+  std::printf("\n");
+  print_separator('-', 70);
+  for (const BallRow &r : rows) {
+    if (r.n > MAX_MERIT_DIM)
+      continue;
+    std::printf("  %-3d", r.n);
+    for (int k = 0; k < METHOD_COUNT; ++k)
+      std::printf("  %-12s", fmt("%.3g", r.time_ms[k] * r.eps[k]).c_str());
+    std::printf("\n");
+  }
+  print_separator('-', 70);
+}
+
 static void write_ball_csv(const std::vector<BallRow> &rows) {
   std::FILE *csv = std::fopen("results/ball_results.csv", "w");
   if (!csv) {
@@ -128,6 +153,8 @@ static void write_ball_csv(const std::vector<BallRow> &rows) {
   for (int k = 0; k < METHOD_COUNT; ++k)
     std::fprintf(csv, ",%s", METHOD_NAMES[k]);
   for (int k = 0; k < METHOD_COUNT; ++k)
+    std::fprintf(csv, ",eps_%s", METHOD_NAMES[k]);
+  for (int k = 0; k < METHOD_COUNT; ++k)
     std::fprintf(csv, ",t_%s", METHOD_NAMES[k]);
   for (int k = 0; k < METHOD_COUNT; ++k)
     std::fprintf(csv, ",fit_%s", METHOD_NAMES[k]);
@@ -139,6 +166,9 @@ static void write_ball_csv(const std::vector<BallRow> &rows) {
       std::fprintf(csv, ",%s",
                    std::isnan(r.value[k]) ? ""
                                           : fmt("%.10g", r.value[k]).c_str());
+    for (int k = 0; k < METHOD_COUNT; ++k)
+      std::fprintf(csv, ",%s",
+                   std::isnan(r.eps[k]) ? "" : fmt("%.10g", r.eps[k]).c_str());
     for (int k = 0; k < METHOD_COUNT; ++k)
       std::fprintf(
           csv, ",%s",
@@ -173,7 +203,7 @@ void run_ball_demo() {
     r.n = n;
     r.exact = model.reference();
     for (int k = 0; k < METHOD_COUNT; ++k)
-      r.value[k] = r.time_ms[k] = r.evals[k] = r.fit_ms[k] = nan;
+      r.value[k] = r.eps[k] = r.time_ms[k] = r.evals[k] = r.fit_ms[k] = nan;
 
     if (n <= MAX_GRID_DIM) {
       r.time_ms[GRID] = mc::time_ms(
@@ -196,6 +226,13 @@ void run_ball_demo() {
     r.time_ms[MONTE_CARLO] = s.elapsed_ms;
     r.evals[MONTE_CARLO] = (double)N;
 
+    // Absolute error of every method against the exact volume. Used for the
+    // eps(n) and T*eps plots; the deterministic cells that were not computed
+    // keep NaN because their value is unknown.
+    for (int k = 0; k < METHOD_COUNT; ++k)
+      if (!std::isnan(r.value[k]))
+        r.eps[k] = std::fabs(r.value[k] - r.exact);
+
     rows.push_back(r);
   }
 
@@ -203,6 +240,7 @@ void run_ball_demo() {
   std::printf("m=%d (grid, nested, cube), N=%lld (mc)", M, (long long)N);
   fit_time(rows, M, 5);
   print_ball_tables(rows);
+  print_merit_table(rows);
   write_ball_csv(rows);
 
   std::printf("\nWrote results/ball_results.csv — run `make plot` to rebuild "

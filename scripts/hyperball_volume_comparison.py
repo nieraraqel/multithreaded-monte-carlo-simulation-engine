@@ -60,4 +60,41 @@ ax3.grid(alpha=0.3)
 fig2.tight_layout()
 fig2.savefig(RESULTS / "ball_time.png", dpi=150)
 
+# Absolute error eps(n) = |I - I_exact|. The deterministic methods have no
+# value above MAX_GRID_DIM / MAX_INTEGRAL_DIM, so those cells stay empty.
+fig3, ax4 = plt.subplots(figsize=(7, 4.5))
+for key, label, marker in methods:
+    ax4.semilogy(n, data["eps_" + key], marker + "-", mfc="none", label=label)
+ax4.set_xlabel("n")
+ax4.set_ylabel("absolute error |I - I_exact|")
+ax4.set_xticks(n)
+ax4.legend()
+ax4.grid(alpha=0.3)
+
+fig3.tight_layout()
+fig3.savefig(RESULTS / "ball_eps.png", dpi=150)
+
+# Cost of one unit of accuracy, T * eps. Limited to the dimensions where the
+# brute-force grid is evaluated, so every method appears in every row.
+merit = n <= 7
+merit_n = n[merit].astype(int)
+
+fig4, ax5 = plt.subplots(figsize=(7, 4.5))
+for key, label, marker in methods:
+    ax5.semilogy(
+        merit_n,
+        (data["t_" + key] * data["eps_" + key])[merit],
+        marker + "-",
+        mfc="none",
+        label=label,
+    )
+ax5.set_xlabel("n")
+ax5.set_ylabel("T * |I - I_exact|, ms")
+ax5.set_xticks(merit_n)
+ax5.legend()
+ax5.grid(alpha=0.3)
+
+fig4.tight_layout()
+fig4.savefig(RESULTS / "ball_merit.png", dpi=150)
+
 plt.show()
