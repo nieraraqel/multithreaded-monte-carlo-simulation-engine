@@ -62,9 +62,21 @@ fig2.savefig(RESULTS / "ball_time.png", dpi=150)
 
 # Absolute error eps(n) = |I - I_exact|. The deterministic methods have no
 # value above MAX_GRID_DIM / MAX_INTEGRAL_DIM, so those cells stay empty.
+# Monte Carlo has an uncertainty now: eps is |mean - exact| of k averaged runs,
+# so its error bar is the standard error of the mean u_mc.
 fig3, ax4 = plt.subplots(figsize=(7, 4.5))
 for key, label, marker in methods:
+    if key == "mc":
+        continue
     ax4.semilogy(n, data["eps_" + key], marker + "-", mfc="none", label=label)
+ax4.errorbar(
+    n,
+    data["eps_mc"],
+    yerr=data["u_mc"],
+    fmt="x-",
+    capsize=3,
+    label="Monte Carlo, mean of k=%d runs" % int(data["k_mc"][0]),
+)
 ax4.set_xlabel("n")
 ax4.set_ylabel("absolute error |I - I_exact|")
 ax4.set_xticks(n)
@@ -96,5 +108,40 @@ ax5.grid(alpha=0.3)
 
 fig4.tight_layout()
 fig4.savefig(RESULTS / "ball_merit.png", dpi=150)
+
+# Speedup of the optional parallel mode: serial time / parallel time for the
+# same method and the same amount of work (same m, same N and the same number
+# of Monte Carlo runs k). Below n ~ 5 the parallel version is dominated by the
+# start-up of the thread team, so the curve dips below 1 there.
+parallel_csv = RESULTS / "ball_results_parallel.csv"
+if parallel_csv.exists():
+    parallel = np.genfromtxt(parallel_csv, delimiter=",", names=True)
+
+    fig5, ax6 = plt.subplots(figsize=(7, 4.5))
+    for key, label, marker in methods:
+        t_serial = data["t_" + key]
+        t_parallel = parallel["t_" + key]
+        ok = (
+            np.isfinite(t_serial)
+            & np.isfinite(t_parallel)
+            & (t_serial > 0)
+            & (t_parallel > 0)
+        )
+        ax6.semilogy(
+            n[ok],
+            (t_serial / t_parallel)[ok],
+            marker + "-",
+            mfc="none",
+            label=label,
+        )
+    ax6.axhline(1.0, color="k", lw=0.8, ls=":", label="no speedup")
+    ax6.set_xlabel("n")
+    ax6.set_ylabel("speedup, T_serial / T_parallel")
+    ax6.set_xticks(n)
+    ax6.legend()
+    ax6.grid(alpha=0.3)
+
+    fig5.tight_layout()
+    fig5.savefig(RESULTS / "ball_speedup.png", dpi=150)
 
 plt.show()
