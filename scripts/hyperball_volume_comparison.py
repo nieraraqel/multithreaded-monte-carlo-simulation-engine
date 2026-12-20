@@ -62,21 +62,15 @@ fig2.savefig(RESULTS / "ball_time.png", dpi=150)
 
 # Absolute error eps(n) = |I - I_exact|. The deterministic methods have no
 # value above MAX_GRID_DIM / MAX_INTEGRAL_DIM, so those cells stay empty.
-# Monte Carlo has an uncertainty now: eps is |mean - exact| of k averaged runs,
-# so its error bar is the standard error of the mean u_mc.
 fig3, ax4 = plt.subplots(figsize=(7, 4.5))
 for key, label, marker in methods:
-    if key == "mc":
-        continue
-    ax4.semilogy(n, data["eps_" + key], marker + "-", mfc="none", label=label)
-ax4.errorbar(
-    n,
-    data["eps_mc"],
-    yerr=data["u_mc"],
-    fmt="x-",
-    capsize=3,
-    label="Monte Carlo, mean of k=%d runs" % int(data["k_mc"][0]),
-)
+    ax4.semilogy(
+        n,
+        data["eps_" + key],
+        marker + "-",
+        mfc="none",
+        label="Monte Carlo (one run)" if key == "mc" else label,
+    )
 ax4.set_xlabel("n")
 ax4.set_ylabel("absolute error |I - I_exact|")
 ax4.set_xticks(n)
@@ -85,6 +79,32 @@ ax4.grid(alpha=0.3)
 
 fig3.tight_layout()
 fig3.savefig(RESULTS / "ball_eps.png", dpi=150)
+
+# Empirical Monte Carlo error |I_mc - I_exact| versus the theoretical standard
+# error estimated from the number of hits N' in a single run:
+#   sigma = 2^n * (N' / N) * sqrt(1 / N').
+fig6, ax7 = plt.subplots(figsize=(7, 4.5))
+ax7.semilogy(
+    n,
+    data["eps_mc"],
+    "x-",
+    label="|I_mc - I_exact| (one run)",
+)
+ax7.semilogy(
+    n,
+    data["se_mc"],
+    "o--",
+    mfc="none",
+    label="2^n * (N'/N) * sqrt(1/N')",
+)
+ax7.set_xlabel("n")
+ax7.set_ylabel("Monte Carlo error")
+ax7.set_xticks(n)
+ax7.legend()
+ax7.grid(alpha=0.3)
+
+fig6.tight_layout()
+fig6.savefig(RESULTS / "ball_mc_error.png", dpi=150)
 
 # Cost of one unit of accuracy, T * eps. Limited to the dimensions where the
 # brute-force grid is evaluated, so every method appears in every row.
@@ -110,8 +130,8 @@ fig4.tight_layout()
 fig4.savefig(RESULTS / "ball_merit.png", dpi=150)
 
 # Speedup of the optional parallel mode: serial time / parallel time for the
-# same method and the same amount of work (same m, same N and the same number
-# of Monte Carlo runs k). Below n ~ 5 the parallel version is dominated by the
+# same method and the same amount of work (same m and same N). Below n ~ 5 the
+# parallel version is dominated by the
 # start-up of the thread team, so the curve dips below 1 there.
 parallel_csv = RESULTS / "ball_results_parallel.csv"
 if parallel_csv.exists():

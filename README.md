@@ -17,7 +17,7 @@ benchmarks.
 * C++17 implementation with no external C++ dependencies
 * Comparison of Monte Carlo against deterministic quadratures
 * Exact symmetry reduction of the quadratures (`2^n` fewer evaluations)
-* Monte Carlo averaged over a fixed number of runs, with an uncertainty
+* Single-run Monte Carlo with the theoretical standard error estimated from hits
 * Optional parallel mode for the whole comparison, next to the serial one
 
 ## Implemented Examples
@@ -47,7 +47,7 @@ independent methods:
 | `grid` | Brute force over the cells of the cube `[-1, 1]^n` | `(M/2)^n` |
 | `nested` | Nested midpoint integrals over ball slices | `(M/2)^(n-1)` |
 | `cube` | Nested integrals with fixed limits, boundary handled in the integrand | `(M/2)^(n-1)` |
-| `mc` | Monte Carlo over the cube `[-1, 1]^n` | `k * N` samples |
+| `mc` | Monte Carlo over the cube `[-1, 1]^n` | `N` samples |
 
 The exact value is computed as `π^(n/2) / Γ(n/2 + 1)`. Because the
 deterministic methods grow exponentially in `n`, only the affordable dimensions
@@ -55,8 +55,8 @@ are evaluated directly (`(M/2)^n` up to `n = 9`, `(M/2)^(n-1)` up to `n = 10`);
 the cost for larger `n` is extrapolated by a least-squares fit of
 `ln(time) = a + b·n` and printed with a `~` prefix.
 
-Sample counts: `M = 20` nodes per axis, `k = 10` Monte Carlo runs of `N = 10M`
-samples each.
+Sample counts: `M = 20` nodes per axis and a single Monte Carlo run of
+`N = 500,000,000` samples for each dimension.
 
 ### Symmetry reduction
 
@@ -69,20 +69,18 @@ approximation: the volumes are bit-for-bit identical to a run without the
 reduction. It divides the work by `2^n`, which moves the frontier from `n = 7`
 and `n = 8` to `n = 9` and `n = 10`. The reduction requires an even `m`.
 
-### Monte Carlo averaging
+### Monte Carlo error estimate
 
-Monte Carlo is averaged over a fixed number of `k = 10` independent runs (seeds
-`42..51`). A single run is one random realization, so its `eps` is noise and the
-`T·eps` curve jumps by a factor of three between neighbouring dimensions;
-averaging turns it into a smooth quantity and, more importantly, gives it an
-uncertainty `u_mc` — the standard error of the mean of the `k` run means. The
-reported Monte Carlo time is the sum of all `k` run times, because that is what
-the averaging actually costs.
+Each dimension is evaluated with one Monte Carlo run of `N = 5·10^8` samples
+(seed `42`). The number of samples that hit the ball, `N'`, gives the theoretical
+standard error `σ_mc`; the empirical absolute error `ε_mc` compares the estimate
+with the exact volume. Both formulas are given next to the plot below.
 
-The Monte Carlo estimate still degenerates for large `n`: at `n = 20` the
-probability of hitting the ball is about `2.5e-8`, so even 10 runs of 10M samples
-usually contain no hits at all and the estimate is `0`. That is a genuine
-property of the method, not a bug.
+The empirical error is one random realization, so it can be either below or
+above the theoretical standard error. At `n = 20` the probability of hitting the
+ball is about `2.5e-8`, so `N·p ≈ 12.3` hits are expected even in a single run.
+The run used here produced 12 hits, which keeps the estimate meaningful. That
+is a genuine property of the method, not a bug.
 
 ## Results
 
@@ -102,22 +100,33 @@ dimension after the symmetry reduction.
 
 Absolute error `eps(n) = |I - I_exact|`. The deterministic methods have no value
 above their dimension limit, so their curves stop at `n = 9` and `n = 10`.
-Monte Carlo keeps working, but above `n = 13` its uncertainty (the error bar) is
-as large as the value itself: the points that dip below `1e-4` are lucky runs,
-not accuracy, and at `n = 20` even 10 runs of 10M samples find no point inside
-the ball.
+Monte Carlo stays within `5.2e-5..1.2e-2` over the whole range `n = 2..20` at
+`N = 5·10^8`; at `n = 20` the single run finds 12 hits and gives `eps = 6.4e-4`.
+There are no error bars: the run is a single realization, and the theoretical
+error estimated from the hit count is shown separately below.
+
+![Monte Carlo empirical and theoretical error](results/ball_mc_error.png)
+
+```text
+ε_mc = |I_mc − I_exact|
+σ_mc = 2^n · (N' / N) · √(1 / N')
+```
+
+Empirical absolute error versus the theoretical standard error for the same
+single run. The empirical curve jumps because it is one random realization,
+while the hit-count estimate is smooth and tracks its order of magnitude.
 
 ![Cost of accuracy](results/ball_merit.png)
 
-Cost of one unit of accuracy, `T * eps`, for `n = 2..7` — the dimensions where
+Cost of one unit of accuracy, `T * eps`, for `n = 2..7`, the dimensions where
 all four methods produce a value. The brute-force grid is the most expensive of
 the deterministic methods and its cost grows fastest; the two nested quadratures
-are two to three orders of magnitude cheaper. Monte Carlo is flat at about
-`4.5 ms` — `eps ∝ 1/sqrt(kN)` while `T ∝ kN`, so the product does not depend on
-the sample count — but with `k = 10` averaged runs it is the most expensive of
-the four over the whole range. Averaging is what costs it the advantage: a
-single run is ten times faster, yet its `eps` is then a random number and the
-curve is not comparable from point to point.
+are two to three orders of magnitude cheaper. For the single Monte Carlo run at
+`N = 5·10^8`, `T * eps` grows from `0.94 ms` at `n = 2` to `28.9 ms` at `n = 7`.
+The deterministic methods are cheaper per unit accuracy in this range, but their
+time grows by a factor of about 10 per dimension, so after `n = 10` they become
+impractical while Monte Carlo time grows only linearly (`11.7 s` at `n = 2` to
+`87.5 s` at `n = 20`).
 
 ![Parallel speedup](results/ball_speedup.png)
 
@@ -125,15 +134,16 @@ Serial time divided by parallel time for the same method and the same work.
 The parallel mode is optional (menu item `3`) and writes
 `results/ball_results_parallel.csv`; it uses OpenMP for the quadratures and the
 threaded simulator for Monte Carlo on all hardware threads. On 12 hardware
-threads the total run drops from 198 s to 33 s (`×5.9`). Below `n = 4` a single
-call takes microseconds, so the start-up of the thread team dominates and the
-ratio falls under 1. The parallel run produces the same deterministic values bit
-for bit; only the Monte Carlo column differs, because the per-thread seeds are
-different.
+threads the total run drops from 953 s to 168 s (`×5.7`). For `n <= 5` a single
+quadrature call takes less than a millisecond, so the start-up of the thread team
+dominates and its parallel/serial ratio can fall under 1. The parallel run
+produces the same deterministic values bit for bit; only the Monte Carlo column
+differs, because the per-thread seeds are different.
 
 The raw numbers live in `results/ball_results.csv` (`eps_*` holds `|I - I_exact|`
-for every method, `u_mc` the standard error of the averaged Monte Carlo
-estimate); all five plots are produced from the two CSVs by `make plot`.
+for every method, `hits_mc` the number of samples inside the ball and `se_mc`
+the theoretical Monte Carlo standard error); all six plots are produced from the
+two CSVs by `make plot`.
 
 ## Project Structure
 
@@ -142,7 +152,7 @@ estimate); all five plots are produced from the two CSVs by `make plot`.
 ├── apps/
 │   ├── main.cpp                  # menu and dispatch
 │   ├── pi_benchmark.{hpp,cpp}    # single- and multi-threaded π benchmarks
-│   ├── ball_benchmark.{hpp,cpp}  # n-ball experiment, MC averaging, CSV, fit
+│   ├── ball_benchmark.{hpp,cpp}  # n-ball experiment, single-run MC, CSV, fit
 │   └── console.hpp               # table separators
 │
 ├── engine/
@@ -171,6 +181,7 @@ estimate); all five plots are produced from the two CSVs by `make plot`.
 │   ├── ball_plot.png
 │   ├── ball_time.png
 │   ├── ball_eps.png
+│   ├── ball_mc_error.png
 │   ├── ball_merit.png
 │   └── ball_speedup.png
 │
@@ -221,13 +232,13 @@ It takes minutes.
 
 Option `2` is the main mode: it runs the n-ball experiment for `n = 2..20`
 single-threaded, prints the tables and writes `results/ball_results.csv`. With
-`k = 10` Monte Carlo runs it takes about three minutes.
+`N = 5·10^8` Monte Carlo samples it takes about 16 minutes.
 
 Option `3` is the same experiment in parallel — OpenMP for the quadratures, the
 threaded simulator for Monte Carlo — and writes
-`results/ball_results_parallel.csv`. It takes about half a minute on 12 hardware
-threads and is meant as an additional measurement, not as a replacement for
-option `2`.
+`results/ball_results_parallel.csv`. It takes about three minutes on 12
+hardware threads and is meant as an additional measurement, not as a replacement
+for option `2`.
 
 All options expect to be started from the repository root: the CSV path is
 relative. Non-interactively:
@@ -252,9 +263,10 @@ make plot
 ```
 
 This rewrites `results/ball_plot.png`, `ball_time.png`, `ball_eps.png`,
-`ball_merit.png` and — when `results/ball_results_parallel.csv` exists —
-`ball_speedup.png`. The script resolves its paths relative to its own location,
-so it can be started from any directory.
+`ball_mc_error.png`, `ball_merit.png` and — when
+`results/ball_results_parallel.csv` exists — `ball_speedup.png`. The script
+resolves its paths relative to its own location, so it can be started from any
+directory.
 
 ## Cleaning
 

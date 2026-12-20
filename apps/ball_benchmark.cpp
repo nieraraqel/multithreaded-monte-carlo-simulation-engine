@@ -30,14 +30,6 @@ enum BallMethod { GRID, NESTED, CUBE, MONTE_CARLO, METHOD_COUNT };
 static const char *METHOD_NAMES[METHOD_COUNT] = {"grid", "nested", "cube",
                                                  "mc"};
 
-// Monte Carlo is averaged over a fixed number of independent runs. A single run
-// is one random realization, so its eps is noise: the T*eps curve jumps by a
-// factor of three between neighbouring dimensions. Averaging over k runs with
-// different seeds makes eps a smooth quantity and gives it an uncertainty.
-// k is fixed (rather than adapted per dimension) so that every point of the
-// comparison is produced under the same rule.
-static constexpr int MC_RUNS = 10;
-
 struct BallRow {
   int n;
   double exact;
@@ -46,7 +38,8 @@ struct BallRow {
   double time_ms[METHOD_COUNT];
   double evals[METHOD_COUNT];
   double fit_ms[METHOD_COUNT];
-  double u_mc; // standard error of the averaged Monte Carlo estimate
+  int64_t hits_mc; // Monte Carlo samples that fell inside the ball
+  double se_mc;    // 2^n * (N'/N) * sqrt(1/N'), theoretical standard error
 };
 
 // Symmetric relative difference: |I - I_exact| / ((I + I_exact) / 2)
@@ -165,23 +158,23 @@ static void print_ball_tables(const std::vector<BallRow> &rows) {
   print_separator('-', 104);
 }
 
-// The averaged Monte Carlo estimate with its standard error. u_mc is the
-// standard deviation of the k run means divided by sqrt(k); T_mc is the sum of
-// all k run times, because that is what the averaging actually costs.
+// A single Monte Carlo run with the empirical absolute error and the
+// theoretical standard error estimated from the number of hits N'.
 static void print_mc_table(const std::vector<BallRow> &rows) {
-  std::printf("\n=== Monte Carlo averaged over k = %d runs ===\n", MC_RUNS);
-  print_separator('-', 70);
-  std::printf("  %-3s  %-14s %-12s %-12s %-10s\n", "n", "mean", "u_mc", "eps_mc",
-              "T_mc, ms");
-  print_separator('-', 70);
+  std::printf("\n=== Monte Carlo, one run per dimension ===\n");
+  print_separator('-', 82);
+  std::printf("  %-3s  %-14s %-12s %-12s %-12s %-10s\n", "n", "mean",
+              "hits N'", "eps_mc", "se_theor", "T_mc, ms");
+  print_separator('-', 82);
   for (const BallRow &r : rows) {
-    std::printf("  %-3d  %-14s %-12s %-12s %-10s\n", r.n,
+    std::printf("  %-3d  %-14s %-12lld %-12s %-12s %-10s\n", r.n,
                 fmt("%.8f", r.value[MONTE_CARLO]).c_str(),
-                fmt("%.1e", r.u_mc).c_str(),
+                (long long)r.hits_mc,
                 fmt("%.2e", r.eps[MONTE_CARLO]).c_str(),
+                fmt("%.2e", r.se_mc).c_str(),
                 fmt("%.1f", r.time_ms[MONTE_CARLO]).c_str());
   }
-  print_separator('-', 70);
+  print_separator('-', 82);
 }
 
 // Cost of one unit of accuracy: T * eps, where eps = |I - I_exact|. Only the
@@ -227,7 +220,7 @@ static void write_ball_csv(const std::vector<BallRow> &rows, bool parallel) {
     std::fprintf(csv, ",t_%s", METHOD_NAMES[k]);
   for (int k = 0; k < METHOD_COUNT; ++k)
     std::fprintf(csv, ",fit_%s", METHOD_NAMES[k]);
-  std::fprintf(csv, ",k_mc,u_mc\n");
+  std::fprintf(csv, ",hits_mc,se_mc\n");
 
   for (const BallRow &r : rows) {
     std::fprintf(csv, "%d,%.10g", r.n, r.exact);
@@ -246,7 +239,7 @@ static void write_ball_csv(const std::vector<BallRow> &rows, bool parallel) {
       std::fprintf(csv, ",%s",
                    std::isnan(r.fit_ms[k]) ? ""
                                            : fmt("%.6g", r.fit_ms[k]).c_str());
-    std::fprintf(csv, ",%d,%.10g\n", MC_RUNS, r.u_mc);
+    std::fprintf(csv, ",%lld,%.10g\n", (long long)r.hits_mc, r.se_mc);
   }
   std::fclose(csv);
 }
@@ -254,7 +247,7 @@ static void write_ball_csv(const std::vector<BallRow> &rows, bool parallel) {
 void run_ball_demo(bool parallel) {
   constexpr int M = 20;             // nodes per axis for all classical methods
   constexpr int M_HALF = M / 2;     // nodes per axis after the symmetry step
-  constexpr int64_t N = 10'000'000; // Monte Carlo samples per run
+  constexpr int64_t N = 500'000'000; // Monte Carlo samples per dimension
   constexpr int MAX_DIM = 20;
   // Symmetry divides the cost of the deterministic methods by 2^n (grid) or
   // 2^(n-1) (nested integrals), so the reachable dimension grows by one.
@@ -271,9 +264,9 @@ void run_ball_demo(bool parallel) {
     return mc::Simulator().run(model, N, seed);
   };
 
-  std::printf("%s, m=%d nodes/axis, N=%lld samples/run, k=%d MC runs\n",
+  std::printf("%s, m=%d nodes/axis, N=%lld MC samples\n",
               parallel ? "Parallel mode" : "Single-threaded mode", M,
-              (long long)N, MC_RUNS);
+              (long long)N);
 #ifdef _OPENMP
   if (parallel)
     std::printf("OpenMP enabled, Monte Carlo on %d threads\n", threads);
@@ -312,19 +305,19 @@ void run_ball_demo(bool parallel) {
       r.evals[CUBE] = std::pow((double)M_HALF, n - 1);
     }
 
-    // Average MC_RUNS independent runs. The seeds differ per run so the runs
-    // are independent; the reported time is the sum of all of them.
-    mc::WelfordAccumulator runs;
-    double t_mc = 0.0;
-    for (int j = 0; j < MC_RUNS; ++j) {
-      mc::Statistics s = run_mc(model, 42 + j);
-      runs.add(s.mean);
-      t_mc += s.elapsed_ms;
-    }
-    r.value[MONTE_CARLO] = runs.mean();
-    r.time_ms[MONTE_CARLO] = t_mc;
-    r.evals[MONTE_CARLO] = (double)N * MC_RUNS;
-    r.u_mc = runs.std_dev() / std::sqrt((double)MC_RUNS);
+    // A single Monte Carlo run per dimension with a fixed seed. The number of
+    // samples that hit the ball gives the theoretical standard error
+    // 2^n * (N'/N) * sqrt(1/N').
+    mc::Statistics s = run_mc(model, 42);
+    r.value[MONTE_CARLO] = s.mean;
+    r.time_ms[MONTE_CARLO] = s.elapsed_ms;
+    r.evals[MONTE_CARLO] = (double)N;
+    double cube_volume = std::ldexp(1.0, n);
+    r.hits_mc = (int64_t)std::llround(s.mean * (double)N / cube_volume);
+    r.se_mc = r.hits_mc > 0
+                  ? cube_volume * ((double)r.hits_mc / (double)N) *
+                        std::sqrt(1.0 / (double)r.hits_mc)
+                  : 0.0;
 
     // Absolute error of every method against the exact volume. Used for the
     // eps(n) and T*eps plots; the deterministic cells that were not computed
@@ -337,7 +330,7 @@ void run_ball_demo(bool parallel) {
   }
 
   std::printf("                    \r");
-  std::printf("m=%d (grid, nested, cube), N=%lld x k (mc)", M, (long long)N);
+  std::printf("m=%d (grid, nested, cube), N=%lld (mc)", M, (long long)N);
   fit_time(rows, M_HALF, 5);
   print_ball_tables(rows);
   print_mc_table(rows);
