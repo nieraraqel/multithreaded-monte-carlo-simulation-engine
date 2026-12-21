@@ -80,25 +80,25 @@ ax4.grid(alpha=0.3)
 fig3.tight_layout()
 fig3.savefig(RESULTS / "ball_eps.png", dpi=150)
 
-# Empirical Monte Carlo error |I_mc - I_exact| versus the theoretical standard
-# error estimated from the number of hits N' in a single run:
-#   sigma = 2^n * (N' / N) * sqrt(1 / N').
+# Empirical error of the estimated cube fraction p = V / 2^n versus its
+# exact binomial standard error, both without the 2^n factor:
+#   p_hat = N' / N,  se_p = sqrt(p_hat * (1 - p_hat) / N).
 fig6, ax7 = plt.subplots(figsize=(7, 4.5))
 ax7.semilogy(
     n,
-    data["eps_mc"],
+    data["eps_mc"] / (2.0 ** n),
     "x-",
-    label="|I_mc - I_exact| (one run)",
+    label="|p_mc - p_exact| (one run)",
 )
 ax7.semilogy(
     n,
     data["se_mc"],
     "o--",
     mfc="none",
-    label="2^n * (N'/N) * sqrt(1/N')",
+    label="sqrt(p_hat * (1 - p_hat) / N)",
 )
 ax7.set_xlabel("n")
-ax7.set_ylabel("Monte Carlo error")
+ax7.set_ylabel("Monte Carlo error of fraction p = V / 2^n")
 ax7.set_xticks(n)
 ax7.legend()
 ax7.grid(alpha=0.3)

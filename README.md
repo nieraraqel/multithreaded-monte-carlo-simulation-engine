@@ -17,7 +17,7 @@ benchmarks.
 * C++17 implementation with no external C++ dependencies
 * Comparison of Monte Carlo against deterministic quadratures
 * Exact symmetry reduction of the quadratures (`2^n` fewer evaluations)
-* Single-run Monte Carlo with the theoretical standard error estimated from hits
+* Single-run Monte Carlo with the binomial standard error of the hit fraction
 * Optional parallel mode for the whole comparison, next to the serial one
 
 ## Implemented Examples
@@ -72,14 +72,17 @@ and `n = 8` to `n = 9` and `n = 10`. The reduction requires an even `m`.
 ### Monte Carlo error estimate
 
 Each dimension is evaluated with one Monte Carlo run of `N = 5·10^8` samples
-(seed `42`). The number of samples that hit the ball, `N'`, gives the theoretical
-standard error `σ_mc`; the empirical absolute error `ε_mc` compares the estimate
-with the exact volume. Both formulas are given next to the plot below.
+(seed `42`). The hit fraction `p_hat = N' / N` estimates the cube fraction
+`p = V_n / 2^n`; its binomial standard error is
+`σ_p = √(p_hat·(1 − p_hat)/N)`. The empirical absolute volume error is
+`ε_mc = |I_mc − I_exact|`, and the corresponding error of the fraction is
+`|p_hat − p| = ε_mc / 2^n`. Thus `σ_p` does not contain the `2^n` factor; the
+formulas are given next to the plot below.
 
 The empirical error is one random realization, so it can be either below or
 above the theoretical standard error. At `n = 20` the probability of hitting the
 ball is about `2.5e-8`, so `N·p ≈ 12.3` hits are expected even in a single run.
-The run used here produced 12 hits, which keeps the estimate meaningful. That
+The run used here produced `12` hits, which keeps the estimate meaningful. That
 is a genuine property of the method, not a bug.
 
 ## Results
@@ -100,21 +103,24 @@ dimension after the symmetry reduction.
 
 Absolute error `eps(n) = |I - I_exact|`. The deterministic methods have no value
 above their dimension limit, so their curves stop at `n = 9` and `n = 10`.
-Monte Carlo stays within `5.2e-5..1.2e-2` over the whole range `n = 2..20` at
-`N = 5·10^8`; at `n = 20` the single run finds 12 hits and gives `eps = 6.4e-4`.
+Monte Carlo stays within `5.2·10⁻⁵..1.2·10⁻²` over the whole range `n = 2..20` at
+`N = 5·10^8`; at `n = 20` the single run finds 12 hits and gives `eps = 6.4·10⁻⁴`.
 There are no error bars: the run is a single realization, and the theoretical
 error estimated from the hit count is shown separately below.
 
-![Monte Carlo empirical and theoretical error](results/ball_mc_error.png)
+![Monte Carlo hit-fraction error: empirical vs binomial standard error](results/ball_mc_error.png)
 
 ```text
-ε_mc = |I_mc − I_exact|
-σ_mc = 2^n · (N' / N) · √(1 / N')
+p_hat = N' / N
+ε_p = |p_hat − p| = |I_mc − I_exact| / 2^n
+σ_p = √(p_hat · (1 − p_hat) / N)
 ```
 
-Empirical absolute error versus the theoretical standard error for the same
-single run. The empirical curve jumps because it is one random realization,
-while the hit-count estimate is smooth and tracks its order of magnitude.
+Empirical error of the estimated cube fraction `p = V_n / 2^n` versus its
+binomial standard error for the same single run. Neither quantity contains
+the `2^n` factor. The empirical curve jumps because it is one random
+realization, while the hit-count estimate is smooth and tracks its order of
+magnitude.
 
 ![Cost of accuracy](results/ball_merit.png)
 
@@ -122,11 +128,13 @@ Cost of one unit of accuracy, `T * eps`, for `n = 2..7`, the dimensions where
 all four methods produce a value. The brute-force grid is the most expensive of
 the deterministic methods and its cost grows fastest; the two nested quadratures
 are two to three orders of magnitude cheaper. For the single Monte Carlo run at
-`N = 5·10^8`, `T * eps` grows from `0.94 ms` at `n = 2` to `28.9 ms` at `n = 7`.
+`N = 5·10^8`, `T * eps` grows from `1.275 ms` at `n = 2` to `28.57 ms` at `n = 7`.
 The deterministic methods are cheaper per unit accuracy in this range, but their
-time grows by a factor of about 10 per dimension, so after `n = 10` they become
-impractical while Monte Carlo time grows only linearly (`11.7 s` at `n = 2` to
-`87.5 s` at `n = 20`).
+time grows by a factor of about 10 per dimension: after `n = 10` they quickly
+become impractical while Monte Carlo time grows only linearly (`15.8 s` at
+`n = 2` to `87.2 s` at `n = 20`). At `n = 11` the nested quadratures are still
+comparable with Monte Carlo by time, but by `n = 12` Monte Carlo is faster by
+`4.2-6.8x`.
 
 ![Parallel speedup](results/ball_speedup.png)
 
@@ -134,16 +142,18 @@ Serial time divided by parallel time for the same method and the same work.
 The parallel mode is optional (menu item `3`) and writes
 `results/ball_results_parallel.csv`; it uses OpenMP for the quadratures and the
 threaded simulator for Monte Carlo on all hardware threads. On 12 hardware
-threads the total run drops from 953 s to 168 s (`×5.7`). For `n <= 5` a single
+threads the total run drops from 957 s to 174 s (`×5.5`). For `n <= 5` a single
 quadrature call takes less than a millisecond, so the start-up of the thread team
 dominates and its parallel/serial ratio can fall under 1. The parallel run
-produces the same deterministic values bit for bit; only the Monte Carlo column
-differs, because the per-thread seeds are different.
+produces the same deterministic values up to rounding (the largest difference is
+`1e-12` in `eps_cube` at `n = 7`), the `fit_*` columns are refitted from the
+parallel times, and the Monte Carlo column differs because the per-thread seeds
+are different.
 
 The raw numbers live in `results/ball_results.csv` (`eps_*` holds `|I - I_exact|`
 for every method, `hits_mc` the number of samples inside the ball and `se_mc`
-the theoretical Monte Carlo standard error); all six plots are produced from the
-two CSVs by `make plot`.
+the binomial standard error of the hit fraction `N'/N`, without the `2^n`
+factor); all six plots are produced from the two CSVs by `make plot`.
 
 ## Project Structure
 

@@ -39,7 +39,8 @@ struct BallRow {
   double evals[METHOD_COUNT];
   double fit_ms[METHOD_COUNT];
   int64_t hits_mc; // Monte Carlo samples that fell inside the ball
-  double se_mc;    // 2^n * (N'/N) * sqrt(1/N'), theoretical standard error
+  double se_mc;    // sqrt(p_hat * (1 - p_hat) / N), binomial standard error
+                    // of the hit fraction p_hat = N'/N (dimensionless)
 };
 
 // Symmetric relative difference: |I - I_exact| / ((I + I_exact) / 2)
@@ -159,12 +160,12 @@ static void print_ball_tables(const std::vector<BallRow> &rows) {
 }
 
 // A single Monte Carlo run with the empirical absolute error and the
-// theoretical standard error estimated from the number of hits N'.
+// binomial standard error of the hit fraction p_hat = N'/N.
 static void print_mc_table(const std::vector<BallRow> &rows) {
   std::printf("\n=== Monte Carlo, one run per dimension ===\n");
   print_separator('-', 82);
   std::printf("  %-3s  %-14s %-12s %-12s %-12s %-10s\n", "n", "mean",
-              "hits N'", "eps_mc", "se_theor", "T_mc, ms");
+              "hits N'", "eps_mc", "se_p", "T_mc, ms");
   print_separator('-', 82);
   for (const BallRow &r : rows) {
     std::printf("  %-3d  %-14s %-12lld %-12s %-12s %-10s\n", r.n,
@@ -305,18 +306,18 @@ void run_ball_demo(bool parallel) {
       r.evals[CUBE] = std::pow((double)M_HALF, n - 1);
     }
 
-    // A single Monte Carlo run per dimension with a fixed seed. The number of
-    // samples that hit the ball gives the theoretical standard error
-    // 2^n * (N'/N) * sqrt(1/N').
+    // A single Monte Carlo run per dimension with a fixed seed. The hit
+    // fraction p_hat = N'/N estimates p = V/2^n; its binomial standard error
+    // sqrt(p_hat * (1 - p_hat) / N) is stored without the 2^n factor.
     mc::Statistics s = run_mc(model, 42);
     r.value[MONTE_CARLO] = s.mean;
     r.time_ms[MONTE_CARLO] = s.elapsed_ms;
     r.evals[MONTE_CARLO] = (double)N;
     double cube_volume = std::ldexp(1.0, n);
     r.hits_mc = (int64_t)std::llround(s.mean * (double)N / cube_volume);
-    r.se_mc = r.hits_mc > 0
-                  ? cube_volume * ((double)r.hits_mc / (double)N) *
-                        std::sqrt(1.0 / (double)r.hits_mc)
+    const double p_hat = (double)r.hits_mc / (double)N;
+    r.se_mc = r.hits_mc > 0 && r.hits_mc < N
+                  ? std::sqrt(p_hat * (1.0 - p_hat) / (double)N)
                   : 0.0;
 
     // Absolute error of every method against the exact volume. Used for the
